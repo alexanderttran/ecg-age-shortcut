@@ -11,11 +11,11 @@ __pycache__/
 .ipynb_checkpoints/
 
 # Raw & cached datasets (re-downloadable via scripts/01_prepare_data.py)
-data/
+/data/
 
 # Large model checkpoints & intermediate embeddings (demo_assets/ is tracked)
-checkpoints/
-artifacts/
+/checkpoints/
+/artifacts/
 
 # Proposal PDF
 ECG_Age_Shortcut_Project_Proposal_Solo.docx.pdf
