@@ -1,0 +1,28 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Raw & cached datasets (re-downloadable via scripts/01_prepare_data.py)
+data/
+
+# Large model checkpoints & intermediate embeddings (demo_assets/ is tracked)
+checkpoints/
+artifacts/
+
+# Proposal PDF
+ECG_Age_Shortcut_Project_Proposal_Solo.docx.pdf
+*.pdf
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
