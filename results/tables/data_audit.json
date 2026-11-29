@@ -1,0 +1,27 @@
+{
+  "n_total_raw": 21799,
+  "n_missing_age_dropped": 0,
+  "n_remaining": 21799,
+  "n_deidentified_age_300": 293,
+  "deidentified_replacement": 90.0,
+  "age_clean_min": 2.0,
+  "age_clean_max": 90.0,
+  "age_clean_median": 62.0,
+  "ptbxl_plus_source": "unig",
+  "ptbxl_plus_num_features": 733,
+  "ptbxl_plus_record_coverage": 0.9998165053442819,
+  "split_counts": {
+    "train": {
+      "n_ecgs": 17418,
+      "n_patients": 15023
+    },
+    "val": {
+      "n_ecgs": 2183,
+      "n_patients": 1942
+    },
+    "test": {
+      "n_ecgs": 2198,
+      "n_patients": 1904
+    }
+  }
+}

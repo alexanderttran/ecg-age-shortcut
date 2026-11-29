@@ -97,7 +97,7 @@ def plot_e1_e2_e3_comparison(gap_df: pd.DataFrame, save_path: Path) -> None:
     ax1.set_xticklabels(classes)
     ax1.set_ylim(0.45, 1.0)
     ax1.set_ylabel("AUROC")
-    ax1.set_title("E1/E2/E3: Standard (bars) vs. Age-Matched (◆) AUROC")
+    ax1.set_title("E1/E2/E3: Standard (bars) vs. Age-Matched (markers) AUROC")
     ax1.legend(fontsize=8, loc="lower right")
 
     # Panel 2: Shortcut Gap (E2 - E3) with 95% CI error bars
