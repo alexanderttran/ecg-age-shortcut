@@ -122,7 +122,7 @@ def plot_e1_e2_e3_comparison(gap_df: pd.DataFrame, save_path: Path) -> None:
     ax2.set_xticks(x)
     ax2.set_xticklabels(classes)
     ax2.set_ylabel("AUROC Drop (Full − Age-Matched)")
-    ax2.set_title("Age Shortcut Size (E2 − E3) with 95% Patient Bootstrap CI")
+    ax2.set_title("AUROC Drop Under Age Matching (E2 − E3) with 95% CI")
     ax2.legend(fontsize=8, loc="upper right")
 
     fig.tight_layout()
@@ -132,30 +132,54 @@ def plot_e1_e2_e3_comparison(gap_df: pd.DataFrame, save_path: Path) -> None:
 
 
 def plot_e4_errors_by_age(err_df: pd.DataFrame, save_path: Path) -> None:
-    """Plot FPR on NORM-only patients and FNR on diseased patients across age groups."""
+    """Plot FPR on NORM-only patients and FNR on diseased patients across age groups with Wilson 95% CIs."""
     sub = err_df[err_df["class"] == "ANY_DISEASE"].copy()
     age_order = [b[2] for b in AGE_BINS if b[2] in sub["age_group"].values]
+    models = sub["model"].unique().tolist()
+    x = np.arange(len(age_order))
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.6), sharey=True)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.8), sharey=True)
 
-    sns.lineplot(
-        data=sub, x="age_group", y="fpr_norm_only", hue="model", marker="o", ax=ax1, sort=False
-    )
-    ax1.set_xticks(range(len(age_order)))
-    ax1.set_xticklabels(age_order)
-    ax1.set_title("FPR on Healthy (NORM-only) Patients by Age")
+    # Annotate sample sizes on x-axis labels
+    first_m = sub[sub["model"] == models[0]].set_index("age_group").reindex(age_order)
+    xlabels_fp = [f"{ag}\n(n={int(first_m.loc[ag, 'n_norm_only'])})" for ag in age_order]
+    xlabels_fn = [f"{ag}\n(n={int(first_m.loc[ag, 'n_diseased'])})" for ag in age_order]
+
+    for m_idx, model in enumerate(models):
+        m_df = sub[sub["model"] == model].set_index("age_group").reindex(age_order)
+        dx = (m_idx - (len(models) - 1) / 2) * 0.08
+        if "fpr_ci_low" in m_df.columns:
+            yerr_fp = [
+                np.maximum(0, m_df["fpr_norm_only"] - m_df["fpr_ci_low"]),
+                np.maximum(0, m_df["fpr_ci_high"] - m_df["fpr_norm_only"]),
+            ]
+            yerr_fn = [
+                np.maximum(0, m_df["fnr_diseased"] - m_df["fnr_ci_low"]),
+                np.maximum(0, m_df["fnr_ci_high"] - m_df["fnr_diseased"]),
+            ]
+        else:
+            yerr_fp = yerr_fn = None
+
+        ax1.errorbar(
+            x + dx, m_df["fpr_norm_only"], yerr=yerr_fp, marker="o", capsize=3, label=model
+        )
+        ax2.errorbar(
+            x + dx, m_df["fnr_diseased"], yerr=yerr_fn, marker="s", capsize=3, label=model
+        )
+
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(xlabels_fp)
+    ax1.set_title("FPR on Healthy (NORM-only) Patients by Age (95% Wilson CI)")
     ax1.set_xlabel("Age Group (years)")
     ax1.set_ylabel("Error Rate")
-    ax1.set_ylim(0, 1.0)
+    ax1.set_ylim(-0.02, 1.04)
+    ax1.legend(fontsize=8.5, loc="upper left")
 
-    sns.lineplot(
-        data=sub, x="age_group", y="fnr_diseased", hue="model", marker="s", ax=ax2, sort=False
-    )
-    ax2.set_xticks(range(len(age_order)))
-    ax2.set_xticklabels(age_order)
-    ax2.set_title("FNR on Diseased Patients by Age")
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(xlabels_fn)
+    ax2.set_title("FNR on Diseased Patients by Age (95% Wilson CI)")
     ax2.set_xlabel("Age Group (years)")
-    ax2.set_ylabel("Error Rate")
+    ax2.legend(fontsize=8.5, loc="upper right")
 
     fig.suptitle("E4: False-Positive and False-Negative Rates Across Age Groups (Fold 10)", y=1.02)
     fig.tight_layout()
@@ -206,7 +230,7 @@ def plot_sensitivity_tolerances(sens_df: pd.DataFrame, save_path: Path) -> None:
     fig, ax = plt.subplots(figsize=(9.0, 4.8))
     sns.barplot(data=sens_df, x="class", y="gap_auroc", hue="tolerance_label", ax=ax)
     ax.axhline(0.0, color="gray", linestyle="--", linewidth=0.9)
-    ax.set_title("Sensitivity Check: 1D ResNet Shortcut Gap (E2 − E3) Across Matching Tolerances")
+    ax.set_title("Sensitivity Check: 1D ResNet AUROC Drop (E2 − E3) Across Matching Tolerances")
     ax.set_xlabel("Superclass")
     ax.set_ylabel("AUROC Drop (Full − Age-Matched)")
     ax.legend(title="Tolerance")

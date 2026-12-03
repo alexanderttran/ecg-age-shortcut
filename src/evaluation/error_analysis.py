@@ -26,6 +26,17 @@ def select_validation_thresholds(
     return thresholds
 
 
+def _wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> Tuple[float, float]:
+    """Wilson score 95% confidence interval for a binomial proportion."""
+    if n <= 0:
+        return (float("nan"), float("nan"))
+    p = k / n
+    denom = 1.0 + z * z / n
+    center = (p + z * z / (2.0 * n)) / denom
+    half = (z / denom) * np.sqrt((p * (1.0 - p) + z * z / (4.0 * n)) / n)
+    return (float(max(0.0, center - half)), float(min(1.0, center + half)))
+
+
 def compute_age_group_errors(
     df_test: pd.DataFrame,
     y_test: np.ndarray,
@@ -34,7 +45,7 @@ def compute_age_group_errors(
     classes: Sequence[str] = SUPERCLASSES,
     age_bins: Sequence[Tuple[float, float, str]] = AGE_BINS,
 ) -> pd.DataFrame:
-    """Compute FPR on NORM-only patients and FNR on diseased patients across age groups."""
+    """Compute FPR on NORM-only patients and FNR on diseased patients across age groups with Wilson 95% CIs."""
     ages = df_test["age_clean"].values
     is_norm_only = df_test["is_norm_only"].values == 1
 
@@ -53,19 +64,30 @@ def compute_age_group_errors(
         any_disease_pred = preds[:, disease_idx].any(axis=1)
         any_disease_true = y_test[:, disease_idx].any(axis=1)
 
-        fpr_any = float(any_disease_pred[norm_bin].mean()) if n_norm > 0 else float("nan")
+        k_fp_any = int(any_disease_pred[norm_bin].sum()) if n_norm > 0 else 0
+        fpr_any = float(k_fp_any / n_norm) if n_norm > 0 else float("nan")
+        fpr_lo, fpr_hi = _wilson_ci(k_fp_any, n_norm)
+
         dis_bin = in_bin & any_disease_true
         n_dis = int(dis_bin.sum())
-        fnr_any = float((~any_disease_pred[dis_bin]).mean()) if n_dis > 0 else float("nan")
+        k_fn_any = int((~any_disease_pred[dis_bin]).sum()) if n_dis > 0 else 0
+        fnr_any = float(k_fn_any / n_dis) if n_dis > 0 else float("nan")
+        fnr_lo, fnr_hi = _wilson_ci(k_fn_any, n_dis)
 
         rows.append(
             {
                 "age_group": label,
                 "class": "ANY_DISEASE",
                 "n_norm_only": n_norm,
+                "n_fp_norm_only": k_fp_any,
                 "fpr_norm_only": fpr_any,
+                "fpr_ci_low": fpr_lo,
+                "fpr_ci_high": fpr_hi,
                 "n_diseased": n_dis,
+                "n_fn_diseased": k_fn_any,
                 "fnr_diseased": fnr_any,
+                "fnr_ci_low": fnr_lo,
+                "fnr_ci_high": fnr_hi,
             }
         )
 
@@ -73,18 +95,30 @@ def compute_age_group_errors(
             if cls not in classes:
                 continue
             ci = classes.index(cls)
-            fpr_c = float(preds[norm_bin, ci].mean()) if n_norm > 0 else float("nan")
+            k_fp_c = int(preds[norm_bin, ci].sum()) if n_norm > 0 else 0
+            fpr_c = float(k_fp_c / n_norm) if n_norm > 0 else float("nan")
+            fpr_c_lo, fpr_c_hi = _wilson_ci(k_fp_c, n_norm)
+
             pos_bin = in_bin & (y_test[:, ci] == 1)
             n_pos = int(pos_bin.sum())
-            fnr_c = float((preds[pos_bin, ci] == 0).mean()) if n_pos > 0 else float("nan")
+            k_fn_c = int((preds[pos_bin, ci] == 0).sum()) if n_pos > 0 else 0
+            fnr_c = float(k_fn_c / n_pos) if n_pos > 0 else float("nan")
+            fnr_c_lo, fnr_c_hi = _wilson_ci(k_fn_c, n_pos)
+
             rows.append(
                 {
                     "age_group": label,
                     "class": cls,
                     "n_norm_only": n_norm,
+                    "n_fp_norm_only": k_fp_c,
                     "fpr_norm_only": fpr_c,
+                    "fpr_ci_low": fpr_c_lo,
+                    "fpr_ci_high": fpr_c_hi,
                     "n_diseased": n_pos,
+                    "n_fn_diseased": k_fn_c,
                     "fnr_diseased": fnr_c,
+                    "fnr_ci_low": fnr_c_lo,
+                    "fnr_ci_high": fnr_c_hi,
                 }
             )
 

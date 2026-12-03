@@ -230,7 +230,7 @@ def main() -> None:
     macro_vals = [s["test_macro_auroc"] for s in summaries]
     print(
         f"\n=== 1D ResNet 3-Seed Summary ===\n"
-        f"  Fold 10 Macro AUROC: {np.mean(macro_vals):.4f} ± {np.std(macro_vals):.4f} "
+        f"  Fold 10 Macro AUROC: {np.mean(macro_vals):.4f} ± {np.std(macro_vals, ddof=1):.4f} "
         f"(min={np.min(macro_vals):.4f}, max={np.max(macro_vals):.4f})"
     )
     with open(TABLES_DIR / "resnet1d_training_summary.json", "w") as f:

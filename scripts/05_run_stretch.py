@@ -80,54 +80,59 @@ def main() -> None:
     # =========================================================================
     # Stretch 1 (E6): Age-Adversarial 1D ResNet (Gradient Reversal Layer)
     # =========================================================================
-    print("=== Stretch E6: Training Age-Adversarial 1D ResNet (lambda_adv=0.5, seed=42) ===")
-    torch.manual_seed(42)
-    np.random.seed(42)
+    ckpt_adv = CHECKPOINTS_DIR / "resnet1d_adv_seed42.pt"
     model = AdversarialResNet1D(in_channels=12, num_classes=len(SUPERCLASSES), lambda_adv=0.5).to(device)
-    cls_loss_fn = nn.BCEWithLogitsLoss()
-    age_loss_fn = nn.SmoothL1Loss()
-    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
-    epochs = 30
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-5)
-    scaler = torch.amp.GradScaler(enabled=(device.type == "cuda"))
+    if ckpt_adv.exists():
+        print("=== Stretch E6: Loading existing Age-Adversarial 1D ResNet checkpoint (seed=42) ===")
+        model.load_state_dict(torch.load(ckpt_adv, map_location=device, weights_only=True))
+    else:
+        print("=== Stretch E6: Training Age-Adversarial 1D ResNet (lambda_adv=0.5, seed=42) ===")
+        torch.manual_seed(42)
+        np.random.seed(42)
+        cls_loss_fn = nn.BCEWithLogitsLoss()
+        age_loss_fn = nn.SmoothL1Loss()
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
+        epochs = 30
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-5)
+        scaler = torch.amp.GradScaler(enabled=(device.type == "cuda"))
 
-    best_val = -1.0
-    best_state = None
-    no_improve = 0
-    y_val_int = y_all[val_idx].astype(int)
-    t0 = time.time()
+        best_val = -1.0
+        best_state = None
+        no_improve = 0
+        y_val_int = y_all[val_idx].astype(int)
+        t0 = time.time()
 
-    for epoch in range(1, epochs + 1):
-        model.train()
-        for x, y, age in train_loader:
-            x = x.to(device, non_blocking=True)
-            y = y.to(device, non_blocking=True)
-            age_z = ((age.to(device, non_blocking=True) - age_mean) / age_std)
-            optimizer.zero_grad(set_to_none=True)
-            with torch.amp.autocast(device_type=device.type, enabled=(device.type == "cuda")):
-                logits, age_pred, _ = model(x)
-                loss = cls_loss_fn(logits, y) + 0.3 * age_loss_fn(age_pred, age_z)
-            scaler.scale(loss).backward()
-            scaler.step(optimizer)
-            scaler.update()
+        for epoch in range(1, epochs + 1):
+            model.train()
+            for x, y, age in train_loader:
+                x = x.to(device, non_blocking=True)
+                y = y.to(device, non_blocking=True)
+                age_z = (age.to(device, non_blocking=True) - age_mean) / age_std
+                optimizer.zero_grad(set_to_none=True)
+                with torch.amp.autocast(device_type=device.type, enabled=(device.type == "cuda")):
+                    logits, age_pred, _ = model(x)
+                    loss = cls_loss_fn(logits, y) + 0.3 * age_loss_fn(age_pred, age_z)
+                scaler.scale(loss).backward()
+                scaler.step(optimizer)
+                scaler.update()
 
-        scheduler.step()
-        vp, _ = _eval_adv(model, val_loader, device)
-        val_macro = compute_multilabel_metrics(y_val_int, vp)["auroc"]["MACRO"]
-        if val_macro > best_val:
-            best_val = val_macro
-            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-            no_improve = 0
-        else:
-            no_improve += 1
-        if epoch % 5 == 0 or epoch == 1 or no_improve == 0:
-            print(f"  [adv] Epoch {epoch:02d}/{epochs} | val_macro_auroc={val_macro:.4f}")
-        if no_improve >= 7:
-            break
+            scheduler.step()
+            vp, _ = _eval_adv(model, val_loader, device)
+            val_macro = compute_multilabel_metrics(y_val_int, vp)["auroc"]["MACRO"]
+            if val_macro > best_val:
+                best_val = val_macro
+                best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+                no_improve = 0
+            else:
+                no_improve += 1
+            if epoch % 5 == 0 or epoch == 1 or no_improve == 0:
+                print(f"  [adv] Epoch {epoch:02d}/{epochs} | val_macro_auroc={val_macro:.4f}")
+            if no_improve >= 7:
+                break
 
-    print(f"  Adversarial training done in {time.time() - t0:.1f}s (best val={best_val:.4f}).")
-    model.load_state_dict(best_state)
-    torch.save(best_state, CHECKPOINTS_DIR / "resnet1d_adv_seed42.pt")
+        print(f"  Adversarial training done in {time.time() - t0:.1f}s (best val={best_val:.4f}).")
+        model.load_state_dict(best_state)
+        torch.save(best_state, ckpt_adv)
 
     _, tr_emb = _eval_adv(model, train_eval_loader, device)
     vp, va_emb = _eval_adv(model, val_loader, device)
@@ -139,23 +144,26 @@ def main() -> None:
     ages_test = df_test["age_clean"].values
     pts_test = df_test["patient_id"].values
 
+    # Compare apples-to-apples: single-seed ResNet1D (seed 42) vs single-seed Adversarial ResNet1D (seed 42)
+    base_s42_tp = np.load(ARTIFACTS_DIR / "preds_resnet1d_seed42.npz")["test_probs"]
     e6_rows = []
-    for i, cls in enumerate(SUPERCLASSES):
-        mres = age_match_class(y_test[:, i], ages_test, tolerance=DEFAULT_MATCH_TOL, seed=42)
-        mask = np.zeros(len(df_test), dtype=bool)
-        mask[mres.matched_indices] = True
-        gap = patient_bootstrap_shortcut_gap(y_test[:, i], tp[:, i], pts_test, mask)
-        e6_rows.append(
-            {
-                "model": "resnet1d_adv_grl",
-                "class": cls,
-                "full_auroc": gap["full_auroc"][0],
-                "matched_auroc": gap["matched_auroc"][0],
-                "gap_auroc": gap["gap_auroc"][0],
-                "gap_ci_low": gap["gap_auroc"][1],
-                "gap_ci_high": gap["gap_auroc"][2],
-            }
-        )
+    for m_label, m_tp in [("resnet1d_seed42", base_s42_tp), ("resnet1d_adv_grl_seed42", tp)]:
+        for i, cls in enumerate(SUPERCLASSES):
+            mres = age_match_class(y_test[:, i], ages_test, tolerance=DEFAULT_MATCH_TOL, seed=42)
+            mask = np.zeros(len(df_test), dtype=bool)
+            mask[mres.matched_indices] = True
+            gap = patient_bootstrap_shortcut_gap(y_test[:, i], m_tp[:, i], pts_test, mask)
+            e6_rows.append(
+                {
+                    "model": m_label,
+                    "class": cls,
+                    "full_auroc": gap["full_auroc"][0],
+                    "matched_auroc": gap["matched_auroc"][0],
+                    "gap_auroc": gap["gap_auroc"][0],
+                    "gap_ci_low": gap["gap_auroc"][1],
+                    "gap_ci_high": gap["gap_auroc"][2],
+                }
+            )
     e6_df = pd.DataFrame(e6_rows)
     e6_df.to_csv(TABLES_DIR / "e6_adversarial_mitigation.csv", index=False)
 
