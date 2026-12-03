@@ -1,6 +1,7 @@
 """Step 5 (Stretch Goals):
-1. E6 Mitigation: Age-adversarial 1D ResNet (Gradient Reversal Layer) evaluated on E2, E3, E5.
-2. Metadata Flag Audit: Shortcut size on auto-generated vs. non-auto-generated reports in Fold 10.
+1. E6 Mitigation: Age-adversarial 1D ResNet (GRL, seed=42) vs. standard 1D ResNet (seed=42)
+   with paired 1,000x patient-level bootstrap CIs.
+2. Metadata Flag Audit: AUROC drops on auto-generated vs. human-initial reports in Fold 10.
 """
 
 from __future__ import annotations
@@ -13,24 +14,31 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
+from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.config import (
     ARTIFACTS_DIR,
+    BOOTSTRAP_SEED,
     CACHE_DIR,
     CHECKPOINTS_DIR,
     DEFAULT_MATCH_TOL,
+    N_BOOTSTRAP,
     SUPERCLASSES,
     TABLES_DIR,
     ensure_dirs,
 )
 from src.data.dataset import ECGDataset
 from src.evaluation.matching import age_match_class
-from src.evaluation.metrics import compute_multilabel_metrics, patient_bootstrap_shortcut_gap
+from src.evaluation.metrics import (
+    _build_patient_groups,
+    compute_multilabel_metrics,
+    patient_bootstrap_shortcut_gap,
+)
 from src.evaluation.probing import run_linear_age_probe
 from src.models.adversarial import AdversarialResNet1D
 
@@ -144,14 +152,22 @@ def main() -> None:
     ages_test = df_test["age_clean"].values
     pts_test = df_test["patient_id"].values
 
-    # Compare apples-to-apples: single-seed ResNet1D (seed 42) vs single-seed Adversarial ResNet1D (seed 42)
     base_s42_tp = np.load(ARTIFACTS_DIR / "preds_resnet1d_seed42.npz")["test_probs"]
+    groups = _build_patient_groups(pts_test)
+    rng = np.random.default_rng(BOOTSTRAP_SEED)
+    boot_indices = [
+        np.concatenate([groups[p] for p in rng.integers(0, len(groups), size=len(groups))])
+        for _ in range(N_BOOTSTRAP)
+    ]
+
     e6_rows = []
-    for m_label, m_tp in [("resnet1d_seed42", base_s42_tp), ("resnet1d_adv_grl_seed42", tp)]:
-        for i, cls in enumerate(SUPERCLASSES):
-            mres = age_match_class(y_test[:, i], ages_test, tolerance=DEFAULT_MATCH_TOL, seed=42)
-            mask = np.zeros(len(df_test), dtype=bool)
-            mask[mres.matched_indices] = True
+    paired_rows = []
+    for i, cls in enumerate(SUPERCLASSES):
+        mres = age_match_class(y_test[:, i], ages_test, tolerance=DEFAULT_MATCH_TOL, seed=42)
+        mask = np.zeros(len(df_test), dtype=bool)
+        mask[mres.matched_indices] = True
+
+        for m_label, m_tp in [("resnet1d_seed42", base_s42_tp), ("resnet1d_adv_grl_seed42", tp)]:
             gap = patient_bootstrap_shortcut_gap(y_test[:, i], m_tp[:, i], pts_test, mask)
             e6_rows.append(
                 {
@@ -164,8 +180,55 @@ def main() -> None:
                     "gap_ci_high": gap["gap_auroc"][2],
                 }
             )
-    e6_df = pd.DataFrame(e6_rows)
-    e6_df.to_csv(TABLES_DIR / "e6_adversarial_mitigation.csv", index=False)
+
+        # Paired patient-level bootstrap: adv_grl_seed42 minus base_seed42
+        b_dfull = np.empty(N_BOOTSTRAP, dtype=np.float64)
+        b_dmat = np.empty(N_BOOTSTRAP, dtype=np.float64)
+        b_dgap = np.empty(N_BOOTSTRAP, dtype=np.float64)
+        yi = y_test[:, i]
+        base_f = roc_auc_score(yi, base_s42_tp[:, i])
+        base_m = roc_auc_score(yi[mask], base_s42_tp[mask, i])
+        adv_f = roc_auc_score(yi, tp[:, i])
+        adv_m = roc_auc_score(yi[mask], tp[mask, i])
+
+        for b, idx in enumerate(boot_indices):
+            sm = mask[idx]
+            yb = yi[idx]
+            bf = roc_auc_score(yb, base_s42_tp[idx, i])
+            bm = roc_auc_score(yb[sm], base_s42_tp[idx, i][sm])
+            af = roc_auc_score(yb, tp[idx, i])
+            am = roc_auc_score(yb[sm], tp[idx, i][sm])
+            b_dfull[b] = af - bf
+            b_dmat[b] = am - bm
+            b_dgap[b] = (af - am) - (bf - bm)
+
+        paired_rows.append(
+            {
+                "class": cls,
+                "delta_full_auroc": float(adv_f - base_f),
+                "delta_full_ci95_low": float(np.percentile(b_dfull, 2.5)),
+                "delta_full_ci95_high": float(np.percentile(b_dfull, 97.5)),
+                "delta_matched_auroc": float(adv_m - base_m),
+                "delta_matched_ci95_low": float(np.percentile(b_dmat, 2.5)),
+                "delta_matched_ci95_high": float(np.percentile(b_dmat, 97.5)),
+                "delta_drop_auroc": float((adv_f - adv_m) - (base_f - base_m)),
+                "delta_drop_ci95_low": float(np.percentile(b_dgap, 2.5)),
+                "delta_drop_ci95_high": float(np.percentile(b_dgap, 97.5)),
+            }
+        )
+
+    pd.DataFrame(e6_rows).to_csv(TABLES_DIR / "e6_adversarial_mitigation.csv", index=False)
+    paired_df = pd.DataFrame(paired_rows)
+    paired_df.to_csv(TABLES_DIR / "e6_adversarial_paired_diff.csv", index=False)
+
+    print("\nE6 Paired Bootstrap (adv_grl_seed42 minus base_seed42, 95% CI):")
+    for _, r in paired_df.iterrows():
+        print(
+            f"  {r['class']:5s}: delta_drop={r['delta_drop_auroc']:+.4f} "
+            f"[{r['delta_drop_ci95_low']:+.4f}, {r['delta_drop_ci95_high']:+.4f}] | "
+            f"delta_matched={r['delta_matched_auroc']:+.4f} "
+            f"[{r['delta_matched_ci95_low']:+.4f}, {r['delta_matched_ci95_high']:+.4f}]"
+        )
 
     probe_adv = run_linear_age_probe(
         tr_emb, age_all[train_idx], va_emb, age_all[val_idx], te_emb, ages_test, pts_test
@@ -173,7 +236,7 @@ def main() -> None:
     pd.DataFrame(
         [
             {
-                "model": "resnet1d_adv_grl",
+                "model": "resnet1d_adv_grl_seed42",
                 "r2": probe_adv["r2"][0],
                 "r2_ci_low": probe_adv["r2"][1],
                 "r2_ci_high": probe_adv["r2"][2],
@@ -184,14 +247,15 @@ def main() -> None:
         ]
     ).to_csv(TABLES_DIR / "e6_adversarial_age_probe.csv", index=False)
     print(
-        f"  E6 Adversarial Probe: R²={probe_adv['r2'][0]:.4f}, MAE={probe_adv['mae'][0]:.2f}y"
+        f"  E6 Adversarial Probe: R²={probe_adv['r2'][0]:.4f} "
+        f"[{probe_adv['r2'][1]:.4f}, {probe_adv['r2'][2]:.4f}], "
+        f"MAE={probe_adv['mae'][0]:.2f}y"
     )
 
     # =========================================================================
     # Stretch 2: Auto-generated report metadata flag analysis
     # =========================================================================
-    print("\n=== Stretch 2: Auto-generated report vs. non-auto-generated shortcut analysis ===")
-    # Use 3-seed mean ResNet predictions
+    print("\n=== Stretch 2: Auto-generated report vs. human-initial report analysis ===")
     s_preds = [np.load(ARTIFACTS_DIR / f"preds_resnet1d_seed{s}.npz")["test_probs"] for s in [42, 123, 456]]
     resnet_tp = np.mean(s_preds, axis=0)
 
@@ -224,7 +288,7 @@ def main() -> None:
                     }
                 )
     pd.DataFrame(meta_rows).to_csv(TABLES_DIR / "stretch_autogenerated_report_gaps.csv", index=False)
-    print("Saved Stretch E6 and metadata flag tables.")
+    print("Saved Stretch E6 paired tests and metadata flag tables.")
 
 
 if __name__ == "__main__":

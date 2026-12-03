@@ -1,17 +1,20 @@
-"""Step 4: Run E1–E5, ResNet vs. LightGBM paired drop tests, spectrum-shift diagnostics, sensitivity checks, and figures."""
+"""Step 4: Run E1–E5, ResNet vs. LightGBM paired drop tests (95% & Bonferroni 99% CIs),
+probability-age correlations, spectrum-shift diagnostics, sensitivity checks, and figures.
+"""
 
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
+from typing import List, Tuple
 
 import numpy as np
 import pandas as pd
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import roc_auc_score
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -57,6 +60,86 @@ def _load_preds(name: str):
     return d["val_probs"], d["test_probs"]
 
 
+def _paired_resnet_vs_lgbm_drop(
+    y_col: np.ndarray,
+    lgb_col: np.ndarray,
+    seed_cols: List[np.ndarray],
+    ens_col: np.ndarray,
+    matched_mask: np.ndarray,
+    boot_indices: List[np.ndarray],
+) -> dict:
+    """Compute paired patient-level bootstrap for (ResNet drop - LightGBM drop) with 95% and 99% (Bonferroni) CIs."""
+    lgb_drop = float(
+        roc_auc_score(y_col, lgb_col) - roc_auc_score(y_col[matched_mask], lgb_col[matched_mask])
+    )
+    ens_drop = float(
+        roc_auc_score(y_col, ens_col) - roc_auc_score(y_col[matched_mask], ens_col[matched_mask])
+    )
+    seed_drops = [
+        float(roc_auc_score(y_col, sc) - roc_auc_score(y_col[matched_mask], sc[matched_mask]))
+        for sc in seed_cols
+    ]
+    seed_avg_drop = float(np.mean(seed_drops))
+    seed_std_drop = float(np.std(seed_drops, ddof=1))
+
+    n_b = len(boot_indices)
+    b_diff_ens = np.empty(n_b, dtype=np.float64)
+    b_diff_seed_avg = np.empty(n_b, dtype=np.float64)
+    for b, idx in enumerate(boot_indices):
+        sm = matched_mask[idx]
+        yi = y_col[idx]
+        lg = roc_auc_score(yi, lgb_col[idx]) - roc_auc_score(yi[sm], lgb_col[idx][sm])
+        eg = roc_auc_score(yi, ens_col[idx]) - roc_auc_score(yi[sm], ens_col[idx][sm])
+        sg = np.mean(
+            [roc_auc_score(yi, sc[idx]) - roc_auc_score(yi[sm], sc[idx][sm]) for sc in seed_cols]
+        )
+        b_diff_ens[b] = eg - lg
+        b_diff_seed_avg[b] = sg - lg
+
+    lo95_e, hi95_e = np.percentile(b_diff_ens, [2.5, 97.5])
+    lo99_e, hi99_e = np.percentile(b_diff_ens, [0.5, 99.5])
+    lo95_s, hi95_s = np.percentile(b_diff_seed_avg, [2.5, 97.5])
+    lo99_s, hi99_s = np.percentile(b_diff_seed_avg, [0.5, 99.5])
+
+    return {
+        "lgbm_drop": lgb_drop,
+        "resnet_3seed_avg_drop": seed_avg_drop,
+        "resnet_3seed_std_drop": seed_std_drop,
+        "diff_3seed_avg_minus_lgbm": seed_avg_drop - lgb_drop,
+        "diff_3seed_avg_ci95_low": float(lo95_s),
+        "diff_3seed_avg_ci95_high": float(hi95_s),
+        "diff_3seed_avg_ci99_low": float(lo99_s),
+        "diff_3seed_avg_ci99_high": float(hi99_s),
+        "resnet_ensemble_drop": ens_drop,
+        "diff_ensemble_minus_lgbm": ens_drop - lgb_drop,
+        "diff_ensemble_ci95_low": float(lo95_e),
+        "diff_ensemble_ci95_high": float(hi95_e),
+        "diff_ensemble_ci99_low": float(lo99_e),
+        "diff_ensemble_ci99_high": float(hi99_e),
+    }
+
+
+def _bootstrap_pearson_r(
+    x: np.ndarray,
+    y: np.ndarray,
+    patient_ids: np.ndarray,
+    n_bootstrap: int = N_BOOTSTRAP,
+    seed: int = BOOTSTRAP_SEED,
+) -> Tuple[float, float, float]:
+    """Compute Pearson r(x, y) with 95% patient-level bootstrap CI."""
+    pt_r = float(np.corrcoef(x, y)[0, 1])
+    groups = _build_patient_groups(np.asarray(patient_ids))
+    n_pts = len(groups)
+    rng = np.random.default_rng(seed)
+    b_r = np.empty(n_bootstrap, dtype=np.float64)
+    for b in range(n_bootstrap):
+        sampled = rng.integers(0, n_pts, size=n_pts)
+        idx = np.concatenate([groups[p] for p in sampled])
+        b_r[b] = np.corrcoef(x[idx], y[idx])[0, 1]
+    lo, hi = np.nanpercentile(b_r, [2.5, 97.5])
+    return pt_r, float(lo), float(hi)
+
+
 def main() -> None:
     ensure_dirs()
     df = pd.read_csv(CACHE_DIR / "metadata_clean.csv")
@@ -78,7 +161,6 @@ def main() -> None:
     pts_test = df_test["patient_id"].values
     norm_only_test = df_test["is_norm_only"].values == 1
 
-    # Load all model predictions
     model_preds = {
         "age_only": _load_preds("age_only"),
         "age_sex": _load_preds("age_sex"),
@@ -92,7 +174,6 @@ def main() -> None:
         resnet_val_list.append(vp)
         resnet_test_list.append(tp)
 
-    # 3-seed probability ensemble (explicitly named ensemble, distinct from per-seed mean)
     model_preds["resnet1d_3seed_ensemble"] = (
         np.mean(resnet_val_list, axis=0),
         np.mean(resnet_test_list, axis=0),
@@ -123,7 +204,6 @@ def main() -> None:
     e12_df = pd.DataFrame(e12_rows)
     e12_df.to_csv(TABLES_DIR / "e1_e2_standard_metrics.csv", index=False)
 
-    # Per-seed mean ± sample std (ddof=1) & range for ResNet1D
     seed_models = [f"resnet1d_seed{s}" for s in SEEDS]
     seed_sub = e12_df[e12_df["model"].isin(seed_models)]
     seed_agg = (
@@ -140,10 +220,8 @@ def main() -> None:
     print("Running E3 (age-matched evaluation ±2y and paired bootstrap AUROC drops)...")
     match_diag_rows = []
     matched_masks = {}
-    match_results = {}
     for i, cls in enumerate(SUPERCLASSES):
         mres = age_match_class(y_test[:, i], ages_test, tolerance=DEFAULT_MATCH_TOL, seed=42)
-        match_results[cls] = mres
         mask = np.zeros(len(df_test), dtype=bool)
         mask[mres.matched_indices] = True
         matched_masks[cls] = mask
@@ -165,8 +243,7 @@ def main() -> None:
                 "neg_pct_norm_only_matched": float(norm_only_test[mres.neg_indices].mean()),
             }
         )
-    match_diag_df = pd.DataFrame(match_diag_rows)
-    match_diag_df.to_csv(TABLES_DIR / "e3_matching_diagnostics.csv", index=False)
+    pd.DataFrame(match_diag_rows).to_csv(TABLES_DIR / "e3_matching_diagnostics.csv", index=False)
 
     e3_rows = []
     for m_name, (_, tp) in model_preds.items():
@@ -192,7 +269,6 @@ def main() -> None:
     e3_df = pd.DataFrame(e3_rows)
     e3_df.to_csv(TABLES_DIR / "e3_age_matched_gaps.csv", index=False)
 
-    # Per-seed E3 mean ± std table
     e3_seed_sub = e3_df[e3_df["model"].isin(seed_models)]
     e3_seed_agg = (
         e3_seed_sub.groupby("class")[["full_auroc", "matched_auroc", "gap_auroc"]]
@@ -202,8 +278,8 @@ def main() -> None:
     e3_seed_agg.columns = ["_".join(c).rstrip("_") for c in e3_seed_agg.columns]
     e3_seed_agg.to_csv(TABLES_DIR / "e3_resnet1d_3seed_spread.csv", index=False)
 
-    # Paired bootstrap: (ResNet AUROC drop - LightGBM AUROC drop) to separate ResNet-specific excess drop
-    print("Running paired bootstrap (ResNet drop vs. LightGBM drop) & Disease-vs-NORM-only check...")
+    # Paired bootstrap: (ResNet drop - LightGBM drop) with 95% and Bonferroni 99% CIs
+    print("Running paired bootstrap (ResNet drop vs. LightGBM drop, 95% & Bonferroni 99% CIs)...")
     lgb_tp = model_preds["lgbm_features"][1]
     ens_tp = model_preds["resnet1d_3seed_ensemble"][1]
     groups = _build_patient_groups(pts_test)
@@ -215,45 +291,15 @@ def main() -> None:
 
     diff_rows = []
     for i, cls in enumerate(SUPERCLASSES):
-        mm = matched_masks[cls]
-        lgb_drop = roc_auc_score(y_test[:, i], lgb_tp[:, i]) - roc_auc_score(y_test[mm, i], lgb_tp[mm, i])
-        ens_drop = roc_auc_score(y_test[:, i], ens_tp[:, i]) - roc_auc_score(y_test[mm, i], ens_tp[mm, i])
-        seed_drops = [
-            roc_auc_score(y_test[:, i], sp[:, i]) - roc_auc_score(y_test[mm, i], sp[mm, i])
-            for sp in resnet_test_list
-        ]
-        seed_avg_drop = float(np.mean(seed_drops))
-
-        b_diff_ens = np.empty(N_BOOTSTRAP, dtype=np.float64)
-        b_diff_seed_avg = np.empty(N_BOOTSTRAP, dtype=np.float64)
-        for b, idx in enumerate(boot_indices):
-            sm = mm[idx]
-            lg = roc_auc_score(y_test[idx, i], lgb_tp[idx, i]) - roc_auc_score(y_test[idx, i][sm], lgb_tp[idx, i][sm])
-            eg = roc_auc_score(y_test[idx, i], ens_tp[idx, i]) - roc_auc_score(y_test[idx, i][sm], ens_tp[idx, i][sm])
-            sg = np.mean([
-                roc_auc_score(y_test[idx, i], sp[idx, i]) - roc_auc_score(y_test[idx, i][sm], sp[idx, i][sm])
-                for sp in resnet_test_list
-            ])
-            b_diff_ens[b] = eg - lg
-            b_diff_seed_avg[b] = sg - lg
-
-        lo_e, hi_e = np.percentile(b_diff_ens, [2.5, 97.5])
-        lo_s, hi_s = np.percentile(b_diff_seed_avg, [2.5, 97.5])
-        diff_rows.append(
-            {
-                "class": cls,
-                "lgbm_drop": float(lgb_drop),
-                "resnet_3seed_avg_drop": seed_avg_drop,
-                "resnet_3seed_std_drop": float(np.std(seed_drops, ddof=1)),
-                "diff_3seed_avg_minus_lgbm": float(seed_avg_drop - lgb_drop),
-                "diff_3seed_avg_ci_low": float(lo_s),
-                "diff_3seed_avg_ci_high": float(hi_s),
-                "resnet_ensemble_drop": float(ens_drop),
-                "diff_ensemble_minus_lgbm": float(ens_drop - lgb_drop),
-                "diff_ensemble_ci_low": float(lo_e),
-                "diff_ensemble_ci_high": float(hi_e),
-            }
+        res_d = _paired_resnet_vs_lgbm_drop(
+            y_test[:, i],
+            lgb_tp[:, i],
+            [sp[:, i] for sp in resnet_test_list],
+            ens_tp[:, i],
+            matched_masks[cls],
+            boot_indices,
         )
+        diff_rows.append({"class": cls, **res_d})
     diff_df = pd.DataFrame(diff_rows)
     diff_df.to_csv(TABLES_DIR / "e3_resnet_vs_lgbm_diff.csv", index=False)
 
@@ -287,9 +333,9 @@ def main() -> None:
     )
 
     # =========================================================================
-    # E4: Error Rates by Age Group (Validation-Tuned Thresholds) & Failure ECGs
+    # E4: Error Rates by Age Group + Probability-Age Correlations + Failure ECGs
     # =========================================================================
-    print("Running E4 (error rates by age group with Wilson 95% CIs + failure ECGs)...")
+    print("Running E4 (error rates by age group, prob-age correlations, and failure ECGs)...")
     e4_frames = []
     e4_alt_frames = []
     saved_thresholds = {}
@@ -315,6 +361,29 @@ def main() -> None:
         json.dump(saved_thresholds, f, indent=2)
 
     plot_e4_errors_by_age(e4_all, FIGURES_DIR / "fig04_e4_errors_by_age.png")
+
+    # Reproducible probability-vs-age Pearson r table (all Fold 10 & strictly healthy NORM-only)
+    corr_rows = []
+    for m_name in ["lgbm_features", "resnet1d_3seed_ensemble"] + seed_models:
+        tp = model_preds[m_name][1]
+        for i, cls in enumerate(SUPERCLASSES):
+            r_all, lo_all, hi_all = _bootstrap_pearson_r(tp[:, i], ages_test, pts_test)
+            r_nrm, lo_nrm, hi_nrm = _bootstrap_pearson_r(
+                tp[norm_only_test, i], ages_test[norm_only_test], pts_test[norm_only_test]
+            )
+            corr_rows.append(
+                {
+                    "model": m_name,
+                    "class": cls,
+                    "r_all": r_all,
+                    "r_all_ci_low": lo_all,
+                    "r_all_ci_high": hi_all,
+                    "r_norm_only": r_nrm,
+                    "r_norm_only_ci_low": lo_nrm,
+                    "r_norm_only_ci_high": hi_nrm,
+                }
+            )
+    pd.DataFrame(corr_rows).to_csv(TABLES_DIR / "e4_prob_age_correlations.csv", index=False)
 
     failures_df = select_failure_examples(
         df_test,
@@ -377,7 +446,6 @@ def main() -> None:
         elif label == f"resnet1d_seed{SEEDS[0]}":
             pred_trained_s42 = res["test_pred"]
 
-    # Reference: Ridge age probe directly on the 733 PTB-XL+ ECG measurements used by LightGBM
     feat_df, _ = load_ptbxl_plus_features(df["ecg_id"].values)
     imp = SimpleImputer(strategy="median")
     X_tr_f = imp.fit_transform(feat_df.loc[train_mask].values)
@@ -411,9 +479,9 @@ def main() -> None:
     )
 
     # =========================================================================
-    # Sensitivity Checks: Matching Tolerances (±0, ±1, ±2, ±5y) & Excl. age==300
+    # Sensitivity Checks: ±0/±1/±2/±5y & Excl. age==300 (WITH Paired ResNet - LGB Test)
     # =========================================================================
-    print("Running sensitivity checks (±0/±1/±2/±5y tolerances & excluding age==300)...")
+    print("Running sensitivity checks (±0/±1/±2/±5y & excluding age==300, including paired ResNet-LGB)...")
     sens_tol_rows = []
     for tol in SENSITIVITY_MATCH_TOLS:
         for i, cls in enumerate(SUPERCLASSES):
@@ -422,6 +490,14 @@ def main() -> None:
             mask[mres.matched_indices] = True
             res = patient_bootstrap_shortcut_gap(
                 y_test[:, i], ens_tp[:, i], pts_test, mask, n_bootstrap=500
+            )
+            paired = _paired_resnet_vs_lgbm_drop(
+                y_test[:, i],
+                lgb_tp[:, i],
+                [sp[:, i] for sp in resnet_test_list],
+                ens_tp[:, i],
+                mask,
+                boot_indices,
             )
             sens_tol_rows.append(
                 {
@@ -435,6 +511,7 @@ def main() -> None:
                     "gap_auroc": res["gap_auroc"][0],
                     "gap_ci_low": res["gap_auroc"][1],
                     "gap_ci_high": res["gap_auroc"][2],
+                    **paired,
                 }
             )
     sens_tol_df = pd.DataFrame(sens_tol_rows)
@@ -442,6 +519,13 @@ def main() -> None:
     plot_sensitivity_tolerances(sens_tol_df, FIGURES_DIR / "fig07_sensitivity_tolerances.png")
 
     non_capped = ~df_test["is_age_capped"].values
+    groups_nc = _build_patient_groups(pts_test[non_capped])
+    rng_nc = np.random.default_rng(BOOTSTRAP_SEED)
+    boot_idx_nc = [
+        np.concatenate([groups_nc[p] for p in rng_nc.integers(0, len(groups_nc), size=len(groups_nc))])
+        for _ in range(N_BOOTSTRAP)
+    ]
+
     sens_cap_rows = []
     for i, cls in enumerate(SUPERCLASSES):
         mres = age_match_class(
@@ -456,6 +540,14 @@ def main() -> None:
             mask,
             n_bootstrap=500,
         )
+        paired_nc = _paired_resnet_vs_lgbm_drop(
+            y_test[non_capped, i],
+            lgb_tp[non_capped, i],
+            [sp[non_capped, i] for sp in resnet_test_list],
+            ens_tp[non_capped, i],
+            mask,
+            boot_idx_nc,
+        )
         sens_cap_rows.append(
             {
                 "class": cls,
@@ -466,17 +558,27 @@ def main() -> None:
                 "gap_auroc": res["gap_auroc"][0],
                 "gap_ci_low": res["gap_auroc"][1],
                 "gap_ci_high": res["gap_auroc"][2],
+                **paired_nc,
             }
         )
-    pd.DataFrame(sens_cap_rows).to_csv(TABLES_DIR / "sensitivity_exclude_age300.csv", index=False)
+    sens_cap_df = pd.DataFrame(sens_cap_rows)
+    sens_cap_df.to_csv(TABLES_DIR / "sensitivity_exclude_age300.csv", index=False)
 
     print("\n=== Core Evaluation Complete ===")
-    print("ResNet (3-seed ensemble & 3-seed avg) vs LightGBM AUROC Drops (E2 - E3):")
+    print("E3 Paired Bootstrap (ResNet 3-seed avg − LightGBM) [95% CI] and [Bonferroni 99% CI]:")
     for _, r in diff_df.iterrows():
         print(
-            f"  {r['class']:5s}: LGB={r['lgbm_drop']:.4f} | "
-            f"ResNet_3seed_avg={r['resnet_3seed_avg_drop']:.4f}±{r['resnet_3seed_std_drop']:.4f} "
-            f"(diff={r['diff_3seed_avg_minus_lgbm']:+.4f} [{r['diff_3seed_avg_ci_low']:+.4f}, {r['diff_3seed_avg_ci_high']:+.4f}])"
+            f"  {r['class']:5s}: diff={r['diff_3seed_avg_minus_lgbm']:+.4f} "
+            f"95%=[{r['diff_3seed_avg_ci95_low']:+.4f}, {r['diff_3seed_avg_ci95_high']:+.4f}] | "
+            f"99%=[{r['diff_3seed_avg_ci99_low']:+.4f}, {r['diff_3seed_avg_ci99_high']:+.4f}]"
+        )
+    print("\nSensitivity Excluding age==300 (ResNet 3-seed avg − LightGBM):")
+    for _, r in sens_cap_df.iterrows():
+        print(
+            f"  {r['class']:5s}: LGB={r['lgbm_drop']:.4f}, ResNet_avg={r['resnet_3seed_avg_drop']:.4f} | "
+            f"diff={r['diff_3seed_avg_minus_lgbm']:+.4f} "
+            f"95%=[{r['diff_3seed_avg_ci95_low']:+.4f}, {r['diff_3seed_avg_ci95_high']:+.4f}] | "
+            f"99%=[{r['diff_3seed_avg_ci99_low']:+.4f}, {r['diff_3seed_avg_ci99_high']:+.4f}]"
         )
 
 
