@@ -8298,7 +8298,7 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="E3:-AUROC-Drop-Under-Age-Matching-(E2-%E2%88%92-E3,-%C2%B12-Years)-%E2%80%94-ResNet-vs.-LightGBM">E3: AUROC Drop Under Age Matching (<code>E2 − E3</code>, ±2 Years) — ResNet vs. LightGBM<a class="anchor-link" href="#E3:-AUROC-Drop-Under-Age-Matching-(E2-%E2%88%92-E3,-%C2%B12-Years)-%E2%80%94-ResNet-vs.-LightGBM">¶</a></h3><p>LightGBM (trained on 733 PTB-XL+ ECG measurements without explicit age/sex) drops almost identically to the 1D ResNet on <code>NORM</code> and <code>STTC</code>, largely because age-matching removes younger, healthier negatives (<code>NORM</code>-only share drops from ~54% to ~37%) and concentrates harder comorbid negatives. Paired 1,000× patient-level bootstrap with Bonferroni 99% CIs across 5 classes shows <strong><code>MI</code> clearly exceeds LightGBM</strong> (<code>+0.0099</code>, 99% CI <code>[+0.0007, +0.0196]</code>), whereas <strong><code>CD</code> is borderline</strong> (<code>95% CI [+0.0006, +0.0118]</code>, <code>99% CI [-0.0004, +0.0136]</code>). Sensitivity checks further show that <code>MI</code>'s excess holds across tolerances (<code>±0y</code>–<code>±5y</code>) but narrows and becomes non-significant (<code>+0.0043 [-0.0034, +0.0123]</code>) when excluding the 34 oldest (<code>age == 300</code>) test records.</p>
+<h3 id="E3:-AUROC-Drop-Under-Age-Matching-(E2-%E2%88%92-E3,-%C2%B12-Years)-%E2%80%94-ResNet-vs.-LightGBM">E3: AUROC Drop Under Age Matching (<code>E2 − E3</code>, ±2 Years) — ResNet vs. LightGBM<a class="anchor-link" href="#E3:-AUROC-Drop-Under-Age-Matching-(E2-%E2%88%92-E3,-%C2%B12-Years)-%E2%80%94-ResNet-vs.-LightGBM">¶</a></h3><p>LightGBM (trained on 733 PTB-XL+ ECG measurements without explicit age/sex) drops almost identically to the 1D ResNet on <code>NORM</code> and <code>STTC</code>, largely because age-matching removes younger, healthier negatives (<code>NORM</code>-only share drops from ~54% to ~37%) and concentrates harder comorbid negatives. Paired 1,000× patient-level bootstrap with Bonferroni 99% CIs across 5 classes shows <strong><code>MI</code> is significant in the main analysis for the 3-seed average</strong> (<code>+0.0099</code>, 99% CI <code>[+0.0007, +0.0196]</code>), though the 3-seed ensemble's 99% CI slightly includes zero (<code>+0.0089</code>, 99% CI <code>[-0.0003, +0.0190]</code>), and <strong><code>CD</code> is borderline</strong> (<code>95% CI [+0.0006, +0.0118]</code>, <code>99% CI [-0.0004, +0.0136]</code>). Sensitivity checks further show that <code>MI</code>'s excess holds across tolerances (<code>±0y</code>–<code>±5y</code>) but disappears (<code>+0.0043 [-0.0034, +0.0123]</code>) when excluding the 34 oldest (<code>age == 300</code>) test records.</p>
 </div>
 </div>
 </div>
@@ -8310,9 +8310,9 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 <div class="jp-InputPrompt jp-InputArea-prompt">In [4]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="s1">'Paired bootstrap comparison (1D ResNet 3-seed avg drop minus LightGBM drop, 95% &amp; Bonferroni 99% CIs):'</span><span class="p">)</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="s1">'Paired bootstrap comparison (1D ResNet drop minus LightGBM drop, 95% &amp; Bonferroni 99% CIs):'</span><span class="p">)</span>
 <span class="n">diff_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">TABLES_DIR</span> <span class="o">/</span> <span class="s1">'e3_resnet_vs_lgbm_diff.csv'</span><span class="p">)</span>
-<span class="n">display</span><span class="p">(</span><span class="n">diff_df</span><span class="p">[[</span><span class="s1">'class'</span><span class="p">,</span> <span class="s1">'lgbm_drop'</span><span class="p">,</span> <span class="s1">'resnet_3seed_avg_drop'</span><span class="p">,</span> <span class="s1">'resnet_3seed_std_drop'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_minus_lgbm'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_ci95_low'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_ci95_high'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_ci99_low'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_ci99_high'</span><span class="p">]]</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
+<span class="n">display</span><span class="p">(</span><span class="n">diff_df</span><span class="p">[[</span><span class="s1">'class'</span><span class="p">,</span> <span class="s1">'lgbm_drop'</span><span class="p">,</span> <span class="s1">'resnet_3seed_avg_drop'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_minus_lgbm'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_ci95_low'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_ci95_high'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_ci99_low'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_ci99_high'</span><span class="p">,</span> <span class="s1">'diff_ensemble_minus_lgbm'</span><span class="p">,</span> <span class="s1">'diff_ensemble_ci99_low'</span><span class="p">,</span> <span class="s1">'diff_ensemble_ci99_high'</span><span class="p">]]</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="s1">'Negative-pool spectrum shift under age matching:'</span><span class="p">)</span>
 <span class="n">diag</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">TABLES_DIR</span> <span class="o">/</span> <span class="s1">'e3_matching_diagnostics.csv'</span><span class="p">)</span>
@@ -8335,7 +8335,7 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Paired bootstrap comparison (1D ResNet 3-seed avg drop minus LightGBM drop, 95% &amp; Bonferroni 99% CIs):
+<pre>Paired bootstrap comparison (1D ResNet drop minus LightGBM drop, 95% &amp; Bonferroni 99% CIs):
 </pre>
 </div>
 </div>
@@ -8363,12 +8363,14 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 <th>class</th>
 <th>lgbm_drop</th>
 <th>resnet_3seed_avg_drop</th>
-<th>resnet_3seed_std_drop</th>
 <th>diff_3seed_avg_minus_lgbm</th>
 <th>diff_3seed_avg_ci95_low</th>
 <th>diff_3seed_avg_ci95_high</th>
 <th>diff_3seed_avg_ci99_low</th>
 <th>diff_3seed_avg_ci99_high</th>
+<th>diff_ensemble_minus_lgbm</th>
+<th>diff_ensemble_ci99_low</th>
+<th>diff_ensemble_ci99_high</th>
 </tr>
 </thead>
 <tbody>
@@ -8377,60 +8379,70 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 <td>NORM</td>
 <td>0.0298</td>
 <td>0.0305</td>
-<td>0.0017</td>
 <td>0.0007</td>
 <td>-0.0045</td>
 <td>0.0061</td>
 <td>-0.0056</td>
 <td>0.0078</td>
+<td>-0.0002</td>
+<td>-0.0067</td>
+<td>0.0071</td>
 </tr>
 <tr>
 <th>1</th>
 <td>MI</td>
 <td>0.0209</td>
 <td>0.0308</td>
-<td>0.0026</td>
 <td>0.0099</td>
 <td>0.0033</td>
 <td>0.0165</td>
 <td>0.0007</td>
 <td>0.0196</td>
+<td>0.0089</td>
+<td>-0.0003</td>
+<td>0.0190</td>
 </tr>
 <tr>
 <th>2</th>
 <td>STTC</td>
 <td>0.0288</td>
 <td>0.0281</td>
-<td>0.0022</td>
 <td>-0.0007</td>
 <td>-0.0070</td>
 <td>0.0054</td>
 <td>-0.0087</td>
 <td>0.0066</td>
+<td>-0.0017</td>
+<td>-0.0096</td>
+<td>0.0063</td>
 </tr>
 <tr>
 <th>3</th>
 <td>CD</td>
 <td>0.0165</td>
 <td>0.0225</td>
-<td>0.0013</td>
 <td>0.0060</td>
 <td>0.0006</td>
 <td>0.0118</td>
 <td>-0.0004</td>
 <td>0.0136</td>
+<td>0.0059</td>
+<td>-0.0006</td>
+<td>0.0137</td>
 </tr>
 <tr>
 <th>4</th>
 <td>HYP</td>
 <td>0.0108</td>
 <td>0.0170</td>
-<td>0.0015</td>
 <td>0.0063</td>
 <td>-0.0023</td>
 <td>0.0150</td>
 <td>-0.0042</td>
 <td>0.0187</td>
+<td>0.0050</td>
+<td>-0.0054</td>
+<td>0.0176</td>
 </tr>
 </tbody>
 </table>
@@ -9092,7 +9104,7 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Total notebook runtime: 4.75 seconds
+<pre>Total notebook runtime: 4.91 seconds
 </pre>
 </div>
 </div>

@@ -173,3 +173,69 @@ def patient_bootstrap_shortcut_gap(
         "matched_auroc": _ci(pt_matched, b_matched),
         "gap_auroc": _ci(pt_gap, b_gap),
     }
+
+
+def patient_bootstrap_model_drop_diff(
+    y_true: np.ndarray,
+    prob_a_list: Sequence[np.ndarray],
+    prob_b: np.ndarray,
+    matched_mask: np.ndarray,
+    boot_indices: Sequence[np.ndarray],
+) -> Dict[str, float]:
+    """Paired patient-level bootstrap for (mean AUROC drop of model A seeds minus AUROC drop of model B).
+
+    Also computes the difference for the probability ensemble of model A seeds, returning
+    both 95% and Bonferroni 99% percentile CIs.
+    """
+    y_true = np.asarray(y_true)
+    matched_mask = np.asarray(matched_mask, dtype=bool)
+    prob_b = np.asarray(prob_b)
+    prob_a_arrs = [np.asarray(p) for p in prob_a_list]
+    prob_a_ens = np.mean(prob_a_arrs, axis=0)
+
+    drop_b = float(_safe_auroc(y_true, prob_b) - _safe_auroc(y_true[matched_mask], prob_b[matched_mask]))
+    drop_a_ens = float(
+        _safe_auroc(y_true, prob_a_ens) - _safe_auroc(y_true[matched_mask], prob_a_ens[matched_mask])
+    )
+    drops_a = [
+        float(_safe_auroc(y_true, p) - _safe_auroc(y_true[matched_mask], p[matched_mask]))
+        for p in prob_a_arrs
+    ]
+    drop_a_avg = float(np.mean(drops_a))
+    drop_a_std = float(np.std(drops_a, ddof=1)) if len(drops_a) > 1 else 0.0
+
+    n_b = len(boot_indices)
+    b_diff_ens = np.empty(n_b, dtype=np.float64)
+    b_diff_avg = np.empty(n_b, dtype=np.float64)
+    for b, idx in enumerate(boot_indices):
+        sm = matched_mask[idx]
+        yi = y_true[idx]
+        db = _safe_auroc(yi, prob_b[idx]) - _safe_auroc(yi[sm], prob_b[idx][sm])
+        de = _safe_auroc(yi, prob_a_ens[idx]) - _safe_auroc(yi[sm], prob_a_ens[idx][sm])
+        da = float(
+            np.mean([_safe_auroc(yi, p[idx]) - _safe_auroc(yi[sm], p[idx][sm]) for p in prob_a_arrs])
+        )
+        b_diff_ens[b] = de - db
+        b_diff_avg[b] = da - db
+
+    lo95_e, hi95_e = np.nanpercentile(b_diff_ens, [2.5, 97.5])
+    lo99_e, hi99_e = np.nanpercentile(b_diff_ens, [0.5, 99.5])
+    lo95_a, hi95_a = np.nanpercentile(b_diff_avg, [2.5, 97.5])
+    lo99_a, hi99_a = np.nanpercentile(b_diff_avg, [0.5, 99.5])
+
+    return {
+        "lgbm_drop": drop_b,
+        "resnet_3seed_avg_drop": drop_a_avg,
+        "resnet_3seed_std_drop": drop_a_std,
+        "diff_3seed_avg_minus_lgbm": drop_a_avg - drop_b,
+        "diff_3seed_avg_ci95_low": float(lo95_a),
+        "diff_3seed_avg_ci95_high": float(hi95_a),
+        "diff_3seed_avg_ci99_low": float(lo99_a),
+        "diff_3seed_avg_ci99_high": float(hi99_a),
+        "resnet_ensemble_drop": drop_a_ens,
+        "diff_ensemble_minus_lgbm": drop_a_ens - drop_b,
+        "diff_ensemble_ci95_low": float(lo95_e),
+        "diff_ensemble_ci95_high": float(hi95_e),
+        "diff_ensemble_ci99_low": float(lo99_e),
+        "diff_ensemble_ci99_high": float(hi99_e),
+    }

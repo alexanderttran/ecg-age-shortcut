@@ -60,7 +60,7 @@ def plot_prevalence_by_age(df: pd.DataFrame, save_path: Path) -> None:
 
 
 def plot_e1_e2_e3_comparison(gap_df: pd.DataFrame, save_path: Path) -> None:
-    """Two-panel figure: (left) Full vs Age-Matched AUROC; (right) Shortcut Gap (E2 - E3) with 95% CI."""
+    """Two-panel figure: (left) Full vs Age-Matched AUROC; (right) AUROC Drop (E2 - E3) with 95% CI."""
     models = gap_df["model"].unique().tolist()
     classes = [c for c in SUPERCLASSES if c in gap_df["class"].values]
 
@@ -100,7 +100,7 @@ def plot_e1_e2_e3_comparison(gap_df: pd.DataFrame, save_path: Path) -> None:
     ax1.set_title("E1/E2/E3: Standard (bars) vs. Age-Matched (markers) AUROC")
     ax1.legend(fontsize=8, loc="lower right")
 
-    # Panel 2: Shortcut Gap (E2 - E3) with 95% CI error bars
+    # Panel 2: AUROC drop under age matching (E2 - E3) with 95% CI error bars
     for m_idx, model in enumerate(models):
         sub = gap_df[gap_df["model"] == model].set_index("class").reindex(classes)
         offset = (m_idx - (len(models) - 1) / 2) * width
@@ -226,7 +226,7 @@ def plot_e5_age_probe(
 
 
 def plot_sensitivity_tolerances(sens_df: pd.DataFrame, save_path: Path) -> None:
-    """Plot shortcut gap (E2 - E3) across matching tolerances ±1, ±2, ±5 years."""
+    """Plot AUROC drop (E2 - E3) across matching tolerances ±0, ±1, ±2, ±5 years."""
     fig, ax = plt.subplots(figsize=(9.0, 4.8))
     sns.barplot(data=sens_df, x="class", y="gap_auroc", hue="tolerance_label", ax=ax)
     ax.axhline(0.0, color="gray", linestyle="--", linewidth=0.9)

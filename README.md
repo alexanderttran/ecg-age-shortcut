@@ -28,7 +28,7 @@ Comparing the **1D ResNet** directly against **LightGBM** (trained on 733 PTB-XL
 
 | Superclass | LightGBM Drop | 1D ResNet 3-Seed Avg Drop (`ddof=1`) | Excess (`ResNet Avg − LightGBM`) | 95% CI | **Bonferroni 99% CI** |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **MI** | `+0.0209` | `+0.0308 ± 0.0026` | **`+0.0099`** | `[+0.0033, +0.0165]` | **`[+0.0007, +0.0196]`** (clear) |
+| **MI** | `+0.0209` | `+0.0308 ± 0.0026` | **`+0.0099`** | `[+0.0033, +0.0165]` | **`[+0.0007, +0.0196]`** (sig. for 3-seed avg; see note) |
 | **CD** | `+0.0165` | `+0.0225 ± 0.0013` | `+0.0060` | `[+0.0006, +0.0118]` | `[-0.0004, +0.0136]` (borderline) |
 | **HYP** | `+0.0108` | `+0.0170 ± 0.0015` | `+0.0063` | `[-0.0023, +0.0150]` | `[-0.0042, +0.0187]` (n.s.) |
 | **NORM** | `+0.0298` | `+0.0305 ± 0.0017` | `+0.0007` | `[-0.0045, +0.0061]` | `[-0.0056, +0.0078]` (n.s.) |
@@ -37,7 +37,7 @@ Comparing the **1D ResNet** directly against **LightGBM** (trained on 733 PTB-XL
 **Methodological interpretation:**
 1. **Negative-pool spectrum shift:** Age-matching removes younger, healthier negatives (`NORM`-only share among negatives drops from `55.3% → 39.1%` for `MI`, `54.4% → 36.5%` for `STTC`, `53.6% → 37.9%` for `CD`, and `47.1% → 35.6%` for `HYP`), concentrating harder comorbid older negatives. Restricting negatives to `NORM`-only (removing comorbidities; `results/tables/e3_disease_vs_norm_only.csv`) shrinks `STTC`'s drop from `~0.028` to `+0.0074` (LightGBM) and `+0.0089` (ResNet).
 2. **Neither model is age-blind:** Even without explicit demographic columns, ECG measurements encode age strongly (Ridge regression on the 733 PTB-XL+ features predicts age with `R² = 0.563, MAE = 9.21y`), and both models' predicted `MI` probabilities correlate with age even within strictly healthy `NORM`-only patients (`r = +0.185 [0.132, 0.238]` for LightGBM; `r = +0.176 [0.118, 0.234]` for ResNet ensemble; `results/tables/e4_prob_age_correlations.csv`).
-3. **ResNet-specific excess:** Relative to LightGBM, **`MI` clearly shows an excess ResNet drop** (surviving Bonferroni 99% correction), whereas **`CD` is borderline** (95% CI excludes zero, but Bonferroni 99% CI includes zero), and `NORM`, `STTC`, and `HYP` show no statistically significant excess.
+3. **ResNet-specific excess:** Relative to LightGBM, **`MI` is significant in the main analysis for the 3-seed average** (99% CI `[+0.0007, +0.0196]`), though the 3-seed ensemble's 99% CI slightly includes zero (`+0.0089`, 99% CI `[-0.0003, +0.0190]`) and the excess is sensitive to the oldest patients (point 4 below). **`CD` is borderline** (95% CI excludes zero, but 99% CI includes zero), and `NORM`, `STTC`, and `HYP` show no statistically significant excess.
 4. **Sensitivity checks (`results/tables/sensitivity_matching_tolerances.csv`, `sensitivity_exclude_age300.csv`):**
    - **Across matching tolerances (`±0y, ±1y, ±2y, ±5y`):** The ResNet's own drops and the **`MI`** excess over LightGBM remain stable and significant at 99% even under exact-age matching `±0y` (`+0.0104`, 99% CI `[+0.0017, +0.0200]`), while `CD`'s 95% CI crosses zero at `±0y` (`+0.0044 [-0.0013, +0.0102]`).
    - **Excluding de-identified `age == 300` (`34` oldest Fold-10 records, capped at 90y):** ResNet's own drops shift on `STTC` (`0.027 → 0.020`) and `HYP` (`0.016 → 0.023`), and LightGBM's `MI` drop increases (`0.021 → 0.032`), narrowing the paired `MI` excess to `+0.0043 [-0.0034, +0.0123]` (no longer significant). Thus the `MI` ResNet-vs-LightGBM excess is partly driven by the oldest (`>89y`) patient cohort.
@@ -71,7 +71,7 @@ Comparing the **1D ResNet** directly against **LightGBM** (trained on 733 PTB-XL
 - `src/models/resnet1d.py` — 1D ResNet (`ResNet1D`) with dual avg+max pooling and an exposed 128-dim penultimate embedding layer.
 - `src/models/adversarial.py` — Stretch E6 `GradientReversalLayer` and `AdversarialResNet1D` with an age-regression adversary.
 - `src/evaluation/__init__.py` — Package marker for evaluation modules.
-- `src/evaluation/metrics.py` — Multi-label AUROC/AUPRC and 1,000× patient-level bootstrap confidence intervals (full, matched, and paired drops).
+- `src/evaluation/metrics.py` — Multi-label AUROC/AUPRC, 1,000× patient-level bootstrap CIs (full, matched, single-model drops), and two-model paired drop difference CIs (95% and Bonferroni 99%).
 - `src/evaluation/matching.py` — Deterministic 1-to-1 nearest-neighbor age matching without replacement within `±tolerance` years.
 - `src/evaluation/error_analysis.py` — Validation-tuned Youden's J thresholds, age-group FPR/FNR with 95% Wilson CIs, and qualitative failure case selection.
 - `src/evaluation/probing.py` — Ridge regression linear age probe (`R²`, `MAE` with 95% patient-level bootstrap CIs) on penultimate embeddings.
@@ -91,7 +91,7 @@ Comparing the **1D ResNet** directly against **LightGBM** (trained on 733 PTB-XL
 - `src/tests/__init__.py` — Package marker for test suite.
 - `src/tests/test_preprocessing.py` — Tests SCP superclass aggregation, age cleaning/capping, zero patient leakage enforcement, and train-only lead standardization.
 - `src/tests/test_matching.py` — Tests 1-to-1 matching without replacement, `±tolerance` invariant, and post-match age balance (`AUROC ≈ 0.50`).
-- `src/tests/test_metrics.py` — Tests patient-level bootstrap CI validity for multi-label metrics and paired drops.
+- `src/tests/test_metrics.py` — Tests patient-level bootstrap CIs for multi-label AUROC/AUPRC, single-model full-vs-matched drops, and two-model paired drop differences (95% & 99% CIs).
 - `src/tests/test_models.py` — Tests `ResNet1D` output/embedding shapes, GRL gradient sign reversal, and `AdversarialResNet1D` forward pass.
 
 ### Bundled Demo Assets (`demo_assets/`, 4.51 MB total)
@@ -128,7 +128,12 @@ Comparing the **1D ResNet** directly against **LightGBM** (trained on 733 PTB-XL
 - `results/figures/fig03_e1_e2_e3_shortcut_gaps.png` — Full vs. age-matched AUROC and `E2 − E3` drops with 95% CIs across models.
 - `results/figures/fig04_e4_errors_by_age.png` — FPR (`NORM`-only) and FNR (diseased) across age groups with sample sizes and 95% Wilson CIs.
 - `results/figures/fig05_e5_linear_age_probe.png` — Scatter of true vs. probed age and `R²` bar plot across untrained ResNet, trained seeds, and PTB-XL+ features.
-- `results/figures/fig06_failure_*.png` — Six 12-lead ECG waveform plots illustrating older-healthy false positives and younger-diseased false negatives.
+- `results/figures/fig06_failure_0_older_healthy_fp_ecg1186.png` — 12-lead ECG failure example: 86y `NORM`-only patient (`ecg_id=1186`) falsely flagged for `MI` (`P=0.881`).
+- `results/figures/fig06_failure_1_older_healthy_fp_ecg6776.png` — 12-lead ECG failure example: 84y `NORM`-only patient (`ecg_id=6776`) falsely flagged for `MI` (`P=0.857`).
+- `results/figures/fig06_failure_2_older_healthy_fp_ecg7053.png` — 12-lead ECG failure example: 77y `NORM`-only patient (`ecg_id=7053`) falsely flagged for `MI` (`P=0.683`).
+- `results/figures/fig06_failure_3_younger_diseased_fn_ecg3248.png` — 12-lead ECG failure example: 34y `NORM,CD` patient (`ecg_id=3248`) missed for `CD` (`P=0.005`).
+- `results/figures/fig06_failure_4_younger_diseased_fn_ecg20369.png` — 12-lead ECG failure example: 43y `HYP` patient (`ecg_id=20369`) missed for `HYP` (`P=0.005`).
+- `results/figures/fig06_failure_5_younger_diseased_fn_ecg2909.png` — 12-lead ECG failure example: 48y `NORM,CD` patient (`ecg_id=2909`) missed for `CD` (`P=0.005`).
 - `results/figures/fig07_sensitivity_tolerances.png` — 1D ResNet AUROC drops across `±0y`, `±1y`, `±2y`, and `±5y` matching tolerances.
 
 ---

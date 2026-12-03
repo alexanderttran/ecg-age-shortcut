@@ -10,7 +10,7 @@ __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
 
-# Raw & cached datasets (re-downloadable via scripts/01_prepare_data.py)
+# Raw & cached datasets (re-downloadable via src/scripts/01_prepare_data.py)
 /data/
 
 # Large model checkpoints & intermediate embeddings (demo_assets/ is tracked)

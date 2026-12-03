@@ -43,6 +43,7 @@ from src.evaluation.matching import age_match_class
 from src.evaluation.metrics import (
     _build_patient_groups,
     patient_bootstrap_metrics,
+    patient_bootstrap_model_drop_diff,
     patient_bootstrap_shortcut_gap,
 )
 from src.evaluation.probing import run_linear_age_probe
@@ -68,55 +69,15 @@ def _paired_resnet_vs_lgbm_drop(
     matched_mask: np.ndarray,
     boot_indices: List[np.ndarray],
 ) -> dict:
-    """Compute paired patient-level bootstrap for (ResNet drop - LightGBM drop) with 95% and 99% (Bonferroni) CIs."""
-    lgb_drop = float(
-        roc_auc_score(y_col, lgb_col) - roc_auc_score(y_col[matched_mask], lgb_col[matched_mask])
+    """Delegate to patient_bootstrap_model_drop_diff for paired 95% and Bonferroni 99% CIs."""
+    del ens_col  # computed internally as mean of seed_cols
+    return patient_bootstrap_model_drop_diff(
+        y_true=y_col,
+        prob_a_list=seed_cols,
+        prob_b=lgb_col,
+        matched_mask=matched_mask,
+        boot_indices=boot_indices,
     )
-    ens_drop = float(
-        roc_auc_score(y_col, ens_col) - roc_auc_score(y_col[matched_mask], ens_col[matched_mask])
-    )
-    seed_drops = [
-        float(roc_auc_score(y_col, sc) - roc_auc_score(y_col[matched_mask], sc[matched_mask]))
-        for sc in seed_cols
-    ]
-    seed_avg_drop = float(np.mean(seed_drops))
-    seed_std_drop = float(np.std(seed_drops, ddof=1))
-
-    n_b = len(boot_indices)
-    b_diff_ens = np.empty(n_b, dtype=np.float64)
-    b_diff_seed_avg = np.empty(n_b, dtype=np.float64)
-    for b, idx in enumerate(boot_indices):
-        sm = matched_mask[idx]
-        yi = y_col[idx]
-        lg = roc_auc_score(yi, lgb_col[idx]) - roc_auc_score(yi[sm], lgb_col[idx][sm])
-        eg = roc_auc_score(yi, ens_col[idx]) - roc_auc_score(yi[sm], ens_col[idx][sm])
-        sg = np.mean(
-            [roc_auc_score(yi, sc[idx]) - roc_auc_score(yi[sm], sc[idx][sm]) for sc in seed_cols]
-        )
-        b_diff_ens[b] = eg - lg
-        b_diff_seed_avg[b] = sg - lg
-
-    lo95_e, hi95_e = np.percentile(b_diff_ens, [2.5, 97.5])
-    lo99_e, hi99_e = np.percentile(b_diff_ens, [0.5, 99.5])
-    lo95_s, hi95_s = np.percentile(b_diff_seed_avg, [2.5, 97.5])
-    lo99_s, hi99_s = np.percentile(b_diff_seed_avg, [0.5, 99.5])
-
-    return {
-        "lgbm_drop": lgb_drop,
-        "resnet_3seed_avg_drop": seed_avg_drop,
-        "resnet_3seed_std_drop": seed_std_drop,
-        "diff_3seed_avg_minus_lgbm": seed_avg_drop - lgb_drop,
-        "diff_3seed_avg_ci95_low": float(lo95_s),
-        "diff_3seed_avg_ci95_high": float(hi95_s),
-        "diff_3seed_avg_ci99_low": float(lo99_s),
-        "diff_3seed_avg_ci99_high": float(hi99_s),
-        "resnet_ensemble_drop": ens_drop,
-        "diff_ensemble_minus_lgbm": ens_drop - lgb_drop,
-        "diff_ensemble_ci95_low": float(lo95_e),
-        "diff_ensemble_ci95_high": float(hi95_e),
-        "diff_ensemble_ci99_low": float(lo99_e),
-        "diff_ensemble_ci99_high": float(hi99_e),
-    }
 
 
 def _bootstrap_pearson_r(
