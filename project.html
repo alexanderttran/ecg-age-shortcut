@@ -8298,7 +8298,7 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="E3:-AUROC-Drop-Under-Age-Matching-(E2-%E2%88%92-E3,-%C2%B12-Years)-%E2%80%94-ResNet-vs.-LightGBM">E3: AUROC Drop Under Age Matching (<code>E2 − E3</code>, ±2 Years) — ResNet vs. LightGBM<a class="anchor-link" href="#E3:-AUROC-Drop-Under-Age-Matching-(E2-%E2%88%92-E3,-%C2%B12-Years)-%E2%80%94-ResNet-vs.-LightGBM">¶</a></h3><p>LightGBM (trained on 733 PTB-XL+ ECG measurements without explicit age/sex) drops almost identically to the 1D ResNet on <code>NORM</code> and <code>STTC</code>, largely because age-matching removes younger, healthier negatives (<code>NORM</code>-only share drops from ~54% to ~37%) and concentrates harder comorbid negatives. Paired 1,000× patient-level bootstrap with Bonferroni 99% CIs across 5 classes shows <strong><code>MI</code> is significant in the main analysis for the 3-seed average</strong> (<code>+0.0099</code>, 99% CI <code>[+0.0007, +0.0196]</code>), though the 3-seed ensemble's 99% CI slightly includes zero (<code>+0.0089</code>, 99% CI <code>[-0.0003, +0.0190]</code>), and <strong><code>CD</code> is borderline</strong> (<code>95% CI [+0.0006, +0.0118]</code>, <code>99% CI [-0.0004, +0.0136]</code>). Sensitivity checks further show that <code>MI</code>'s excess holds across tolerances (<code>±0y</code>–<code>±5y</code>) but disappears (<code>+0.0043 [-0.0034, +0.0123]</code>) when excluding the 34 oldest (<code>age == 300</code>) test records.</p>
+<h3 id="E3:-AUROC-Drop-Under-Age-Matching-(E2-%E2%88%92-E3,-%C2%B12-Years)-%E2%80%94-ResNet-vs.-LightGBM">E3: AUROC Drop Under Age Matching (<code>E2 − E3</code>, ±2 Years) — ResNet vs. LightGBM<a class="anchor-link" href="#E3:-AUROC-Drop-Under-Age-Matching-(E2-%E2%88%92-E3,-%C2%B12-Years)-%E2%80%94-ResNet-vs.-LightGBM">¶</a></h3><p>LightGBM (trained on 733 PTB-XL+ ECG measurements without explicit age/sex) drops almost identically to the 1D ResNet on <code>NORM</code> and <code>STTC</code>, largely because age-matching removes younger, healthier negatives (<code>NORM</code>-only share drops from ~54% to ~37%) and concentrates harder comorbid negatives. Paired 1,000× patient-level bootstrap with Bonferroni 99% CIs across 5 classes shows <strong><code>MI</code> is significant in the main analysis for the 3-seed average</strong> (<code>+0.0099</code>, 99% CI <code>[+0.0007, +0.0196]</code>, positive in 20/20 random matching draws), though the 3-seed ensemble's 99% CI slightly includes zero (<code>+0.0089</code>, 99% CI <code>[-0.0003, +0.0190]</code>), and <strong><code>CD</code> is borderline</strong> (<code>95% CI [+0.0006, +0.0118]</code>, <code>99% CI [-0.0004, +0.0136]</code>). Sensitivity checks further show that <code>MI</code>'s excess holds across tolerances (<code>±0y</code>–<code>±5y</code>) but disappears (<code>+0.0043 [-0.0034, +0.0123]</code>) when excluding the 34 oldest (<code>age == 300</code>) test records—so the <code>MI</code> excess finding is best treated as <strong>suggestive and exploratory</strong>.</p>
 </div>
 </div>
 </div>
@@ -8317,6 +8317,10 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 <span class="nb">print</span><span class="p">(</span><span class="s1">'Negative-pool spectrum shift under age matching:'</span><span class="p">)</span>
 <span class="n">diag</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">TABLES_DIR</span> <span class="o">/</span> <span class="s1">'e3_matching_diagnostics.csv'</span><span class="p">)</span>
 <span class="n">display</span><span class="p">(</span><span class="n">diag</span><span class="p">[[</span><span class="s1">'class'</span><span class="p">,</span> <span class="s1">'n_matched_pairs'</span><span class="p">,</span> <span class="s1">'neg_mean_age_full'</span><span class="p">,</span> <span class="s1">'mean_age_neg'</span><span class="p">,</span> <span class="s1">'neg_pct_norm_only_full'</span><span class="p">,</span> <span class="s1">'neg_pct_norm_only_matched'</span><span class="p">,</span> <span class="s1">'age_only_matched_auroc'</span><span class="p">]]</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s1">'Sensitivity check across 20 independent random age-matching draws (±2y):'</span><span class="p">)</span>
+<span class="n">sens_seeds</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">TABLES_DIR</span> <span class="o">/</span> <span class="s1">'sensitivity_matching_seeds.csv'</span><span class="p">)</span>
+<span class="n">display</span><span class="p">(</span><span class="n">sens_seeds</span><span class="p">[[</span><span class="s1">'class'</span><span class="p">,</span> <span class="s1">'lgbm_drop_mean'</span><span class="p">,</span> <span class="s1">'resnet_3seed_avg_drop_mean'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_mean'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_std'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_min'</span><span class="p">,</span> <span class="s1">'diff_3seed_avg_max'</span><span class="p">,</span> <span class="s1">'n_draws_positive'</span><span class="p">]]</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="s1">'Sensitivity check excluding de-identified age==300 records (34 Fold-10 records):'</span><span class="p">)</span>
 <span class="n">sens_nc</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">TABLES_DIR</span> <span class="o">/</span> <span class="s1">'sensitivity_exclude_age300.csv'</span><span class="p">)</span>
@@ -8536,6 +8540,105 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 <td>0.471</td>
 <td>0.356</td>
 <td>0.500</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
+<pre>Sensitivity check across 20 independent random age-matching draws (±2y):
+</pre>
+</div>
+</div>
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>class</th>
+<th>lgbm_drop_mean</th>
+<th>resnet_3seed_avg_drop_mean</th>
+<th>diff_3seed_avg_mean</th>
+<th>diff_3seed_avg_std</th>
+<th>diff_3seed_avg_min</th>
+<th>diff_3seed_avg_max</th>
+<th>n_draws_positive</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>NORM</td>
+<td>0.0314</td>
+<td>0.0338</td>
+<td>0.0024</td>
+<td>0.0013</td>
+<td>-0.0005</td>
+<td>0.0043</td>
+<td>19</td>
+</tr>
+<tr>
+<th>1</th>
+<td>MI</td>
+<td>0.0238</td>
+<td>0.0330</td>
+<td>0.0092</td>
+<td>0.0026</td>
+<td>0.0049</td>
+<td>0.0142</td>
+<td>20</td>
+</tr>
+<tr>
+<th>2</th>
+<td>STTC</td>
+<td>0.0278</td>
+<td>0.0272</td>
+<td>-0.0005</td>
+<td>0.0029</td>
+<td>-0.0076</td>
+<td>0.0036</td>
+<td>9</td>
+</tr>
+<tr>
+<th>3</th>
+<td>CD</td>
+<td>0.0147</td>
+<td>0.0200</td>
+<td>0.0053</td>
+<td>0.0027</td>
+<td>-0.0000</td>
+<td>0.0121</td>
+<td>19</td>
+</tr>
+<tr>
+<th>4</th>
+<td>HYP</td>
+<td>0.0196</td>
+<td>0.0261</td>
+<td>0.0065</td>
+<td>0.0049</td>
+<td>-0.0040</td>
+<td>0.0177</td>
+<td>19</td>
 </tr>
 </tbody>
 </table>
@@ -9104,9 +9207,32 @@ Bundled demo_assets size: 4.51 MB (limit: &lt; 5.00 MB)
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Total notebook runtime: 4.91 seconds
+<pre>Total notebook runtime: 4.50 seconds
 </pre>
 </div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cell-limitations">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="3.-Key-Limitations-&amp;-Citations">3. Key Limitations &amp; Citations<a class="anchor-link" href="#3.-Key-Limitations-&amp;-Citations">¶</a></h2><p><strong>Limitations:</strong></p>
+<ol>
+<li><strong>LightGBM is not an age-free control:</strong> Its 733 PTB-XL+ features predict age with R² = 0.563 (MAE = 9.21y), so ResNet − LightGBM measures only ResNet's <em>excess</em> drop over a feature model that can also exploit age-correlated ECG measurements.</li>
+<li><strong>Post-hoc multiplicity:</strong> Paired ResNet − LightGBM comparisons, ±0y matching, Disease vs. NORM-only, and paired ge == 300 exclusion checks were added after seeing initial results; the MI excess should therefore be viewed as <strong>suggestive and exploratory</strong>.</li>
+<li><strong>Single historical cohort:</strong> All recordings come from PTB-XL (Germany, 1989–1996, Schiller AG); external validation (e.g., PhysioNet/CinC 2021 Challenge or MIMIC-IV-ECG) is important future work.</li>
+</ol>
+<p><strong>Data &amp; Prior Work Citations:</strong></p>
+<ul>
+<li><strong>PTB-XL v1.0.3 (CC BY 4.0):</strong> Wagner et al., <em>Scientific Data</em> 7, 154 (2020).</li>
+<li><strong>PTB-XL+ v1.0.1 (CC BY 4.0):</strong> Strodthoff et al., <em>Scientific Data</em> 10, 279 (2023).</li>
+<li><strong>PhysioNet:</strong> Goldberger et al., <em>Circulation</em> 101(23), e215–e220 (2000).</li>
+<li><strong>Benchmarks &amp; Related Work:</strong> Strodthoff et al., <em>IEEE JBHI</em> 25(5), 1519–1528 (2021); Attia et al., <em>Circ. Arrhythm. Electrophysiol.</em> 12(9) (2019); Ibrahimi et al., <em>Computing in Cardiology</em> (2024).</li>
+</ul>
 </div>
 </div>
 </div>

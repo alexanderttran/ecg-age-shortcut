@@ -80,6 +80,61 @@ def _paired_resnet_vs_lgbm_drop(
     )
 
 
+def run_matching_seed_sensitivity(
+    y_test: np.ndarray,
+    ages_test: np.ndarray,
+    lgb_tp: np.ndarray,
+    resnet_test_list: List[np.ndarray],
+    n_seeds: int = 20,
+    tolerance: float = DEFAULT_MATCH_TOL,
+) -> pd.DataFrame:
+    """Measure AUROC-drop stability across n_seeds independent random age-matching draws."""
+    ens_tp = np.mean(resnet_test_list, axis=0)
+    rows = []
+    for i, cls in enumerate(SUPERCLASSES):
+        lgb_drops, res_avg_drops, ens_drops, diffs_avg, diffs_ens = [], [], [], [], []
+        for mseed in range(n_seeds):
+            mres = age_match_class(y_test[:, i], ages_test, tolerance=tolerance, seed=mseed)
+            idx = mres.matched_indices
+            yi = y_test[:, i]
+            ld = float(roc_auc_score(yi, lgb_tp[:, i]) - roc_auc_score(yi[idx], lgb_tp[idx, i]))
+            ed = float(roc_auc_score(yi, ens_tp[:, i]) - roc_auc_score(yi[idx], ens_tp[idx, i]))
+            rd = float(
+                np.mean(
+                    [
+                        roc_auc_score(yi, sp[:, i]) - roc_auc_score(yi[idx], sp[idx, i])
+                        for sp in resnet_test_list
+                    ]
+                )
+            )
+            lgb_drops.append(ld)
+            res_avg_drops.append(rd)
+            ens_drops.append(ed)
+            diffs_avg.append(rd - ld)
+            diffs_ens.append(ed - ld)
+        rows.append(
+            {
+                "class": cls,
+                "n_matching_seeds": n_seeds,
+                "tolerance": tolerance,
+                "lgbm_drop_mean": float(np.mean(lgb_drops)),
+                "lgbm_drop_std": float(np.std(lgb_drops, ddof=1)),
+                "resnet_3seed_avg_drop_mean": float(np.mean(res_avg_drops)),
+                "resnet_3seed_avg_drop_std": float(np.std(res_avg_drops, ddof=1)),
+                "diff_3seed_avg_mean": float(np.mean(diffs_avg)),
+                "diff_3seed_avg_std": float(np.std(diffs_avg, ddof=1)),
+                "diff_3seed_avg_min": float(np.min(diffs_avg)),
+                "diff_3seed_avg_max": float(np.max(diffs_avg)),
+                "n_draws_positive": int(sum(d > 0 for d in diffs_avg)),
+                "diff_ensemble_mean": float(np.mean(diffs_ens)),
+                "diff_ensemble_std": float(np.std(diffs_ens, ddof=1)),
+            }
+        )
+    out_df = pd.DataFrame(rows)
+    out_df.to_csv(TABLES_DIR / "sensitivity_matching_seeds.csv", index=False)
+    return out_df
+
+
 def _bootstrap_pearson_r(
     x: np.ndarray,
     y: np.ndarray,
@@ -524,6 +579,8 @@ def main() -> None:
         )
     sens_cap_df = pd.DataFrame(sens_cap_rows)
     sens_cap_df.to_csv(TABLES_DIR / "sensitivity_exclude_age300.csv", index=False)
+
+    run_matching_seed_sensitivity(y_test, ages_test, lgb_tp, resnet_test_list, n_seeds=20)
 
     print("\n=== Core Evaluation Complete ===")
     print("E3 Paired Bootstrap (ResNet 3-seed avg − LightGBM) [95% CI] and [Bonferroni 99% CI]:")

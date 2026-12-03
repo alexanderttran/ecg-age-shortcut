@@ -37,9 +37,10 @@ Comparing the **1D ResNet** directly against **LightGBM** (trained on 733 PTB-XL
 **Methodological interpretation:**
 1. **Negative-pool spectrum shift:** Age-matching removes younger, healthier negatives (`NORM`-only share among negatives drops from `55.3% → 39.1%` for `MI`, `54.4% → 36.5%` for `STTC`, `53.6% → 37.9%` for `CD`, and `47.1% → 35.6%` for `HYP`), concentrating harder comorbid older negatives. Restricting negatives to `NORM`-only (removing comorbidities; `results/tables/e3_disease_vs_norm_only.csv`) shrinks `STTC`'s drop from `~0.028` to `+0.0074` (LightGBM) and `+0.0089` (ResNet).
 2. **Neither model is age-blind:** Even without explicit demographic columns, ECG measurements encode age strongly (Ridge regression on the 733 PTB-XL+ features predicts age with `R² = 0.563, MAE = 9.21y`), and both models' predicted `MI` probabilities correlate with age even within strictly healthy `NORM`-only patients (`r = +0.185 [0.132, 0.238]` for LightGBM; `r = +0.176 [0.118, 0.234]` for ResNet ensemble; `results/tables/e4_prob_age_correlations.csv`).
-3. **ResNet-specific excess:** Relative to LightGBM, **`MI` is significant in the main analysis for the 3-seed average** (99% CI `[+0.0007, +0.0196]`), though the 3-seed ensemble's 99% CI slightly includes zero (`+0.0089`, 99% CI `[-0.0003, +0.0190]`) and the excess is sensitive to the oldest patients (point 4 below). **`CD` is borderline** (95% CI excludes zero, but 99% CI includes zero), and `NORM`, `STTC`, and `HYP` show no statistically significant excess.
-4. **Sensitivity checks (`results/tables/sensitivity_matching_tolerances.csv`, `sensitivity_exclude_age300.csv`):**
+3. **ResNet-specific excess (suggestive, exploratory):** Relative to LightGBM, **`MI` is significant in the main analysis for the 3-seed average** (99% CI `[+0.0007, +0.0196]`, positive across 20/20 random matching draws: `+0.0092 ± 0.0026`), though the 3-seed ensemble's 99% CI slightly includes zero (`+0.0089`, 99% CI `[-0.0003, +0.0190]`) and the excess is sensitive to the oldest patients (point 4 below). **`CD` is borderline** (95% CI excludes zero, but 99% CI includes zero), and `NORM`, `STTC`, and `HYP` show no statistically significant excess. Because the paired `ResNet − LightGBM` tests and follow-up checks were added after seeing initial results, the `MI` excess should be interpreted as **suggestive and exploratory** rather than established.
+4. **Sensitivity checks (`results/tables/sensitivity_matching_tolerances.csv`, `sensitivity_exclude_age300.csv`, `sensitivity_matching_seeds.csv`):**
    - **Across matching tolerances (`±0y, ±1y, ±2y, ±5y`):** The ResNet's own drops and the **`MI`** excess over LightGBM remain stable and significant at 99% even under exact-age matching `±0y` (`+0.0104`, 99% CI `[+0.0017, +0.0200]`), while `CD`'s 95% CI crosses zero at `±0y` (`+0.0044 [-0.0013, +0.0102]`).
+   - **Across 20 random age-matching draws (`±2y`):** `MI`'s excess is positive in all **20/20** draws (`+0.0092 ± 0.0026`, range `[+0.0049, +0.0142]`), `CD` averages `+0.0053 ± 0.0027`, and `STTC` is centered near zero (`-0.0005 ± 0.0029`). `HYP` exhibits wider matching-draw variance (`±0.0075`) due to its smaller positive count (`n = 261`).
    - **Excluding de-identified `age == 300` (`34` oldest Fold-10 records, capped at 90y):** ResNet's own drops shift on `STTC` (`0.027 → 0.020`) and `HYP` (`0.016 → 0.023`), and LightGBM's `MI` drop increases (`0.021 → 0.032`), narrowing the paired `MI` excess to `+0.0043 [-0.0034, +0.0123]` (no longer significant). Thus the `MI` ResNet-vs-LightGBM excess is partly driven by the oldest (`>89y`) patient cohort.
 
 ### E4, E5, and Stretch E6 Highlights
@@ -50,13 +51,37 @@ Comparing the **1D ResNet** directly against **LightGBM** (trained on 733 PTB-XL
 
 ---
 
+## Limitations & Future Work
+
+1. **LightGBM is not an age-free control (primary limitation):** Its 733 PTB-XL+ ECG features predict age strongly (`R² = 0.563`, `MAE = 9.21y`). Therefore, `ResNet − LightGBM` measures only the ResNet's *excess* AUROC drop relative to a feature-based model that can also pick up age-correlated signal—it does not cleanly separate age-shortcut reliance from harder age-matched test cases. A stronger future control would retrain LightGBM on age-residualized features (noting that linear residualization still leaves nonlinear age interactions and can strip genuine age-associated pathology).
+2. **Post-hoc multiplicity:** While `±1/±2/±5y` matching tolerances, shifted age bins, `age > 89` checks, and Stretch E6 were pre-specified in the proposal, the paired `ResNet − LightGBM` comparison, `±0y` matching, `Disease vs. NORM-only` check, and paired `age == 300` exclusion test were added after seeing initial results. Because these expand the family of comparisons, the `MI` excess finding should be treated as **suggestive and exploratory**.
+3. **Single matching draw in main CIs:** The primary 1,000× patient-level bootstrap CIs resample patients within a single matching draw (`seed=42`). The 20-seed matching check (`sensitivity_matching_seeds.csv`) confirms stability for `MI` (`20/20` draws positive) while showing meaningful draw variance on smaller classes like `HYP` (`n = 261`).
+4. **No external validation:** All results come from a single German dataset collected in 1989–1996 on Schiller AG devices (PTB-XL). External validation on multi-center cohorts (e.g., the PhysioNet/CinC 2021 Challenge datasets or MIMIC-IV-ECG) is essential future work.
+
+---
+
+## Data, License & Citations
+
+This project uses two open-access PhysioNet datasets released under **CC BY 4.0** (attribution required):
+- **PTB-XL (v1.0.3, CC BY 4.0):** P. Wagner, N. Strodthoff, R.-D. Bousseljot, D. Kreiseler, F. I. Lunze, W. Samek, and T. Schaeffter, *"PTB-XL, a large publicly available electrocardiography dataset,"* **Scientific Data** 7, 154 (2020). https://physionet.org/content/ptb-xl/1.0.3/
+- **PTB-XL+ (v1.0.1, CC BY 4.0):** N. Strodthoff, T. Mehari, C. Nagel, P. J. Aston, A. Sundar, C. Graff, J. K. Kanters, W. Haverkamp, O. Dössel, A. Loewe, M. Bär, and T. Schaeffter, *"PTB-XL+, a comprehensive electrocardiographic feature dataset,"* **Scientific Data** 10, 279 (2023). https://doi.org/10.13026/g6h6-7g88
+- **PhysioNet:** A. L. Goldberger et al., *"PhysioBank, PhysioToolkit, and PhysioNet: Components of a New Research Resource for Complex Physiologic Signals,"* **Circulation** 101(23), e215–e220 (2000).
+
+**Prior work referenced and built upon:**
+- **PTB-XL deep learning benchmark & 1D ResNet design:** N. Strodthoff, P. Wagner, T. Schaeffter, and W. Samek, *"Deep Learning for ECG Analysis: Benchmarks and Insights from PTB-XL,"* **IEEE Journal of Biomedical and Health Informatics** 25(5), 1519–1528 (2021).
+- **ECG age estimation:** Z. I. Attia et al., *"Age and Sex Estimation Using Artificial Intelligence From Standard 12-Lead ECGs,"* **Circulation: Arrhythmia and Electrophysiology** 12(9), e007284 (2019).
+- **Age shortcut & adversarial mitigation on MI:** S. Ibrahimi, M. W. Rivolta, and R. Sassi, *"Adversarial Multitask Learning Reduces the Correlation Between Age and Deep Learning Predictions of Myocardial Infarction from Electrocardiograms,"* **Computing in Cardiology** (2024).
+
+---
+
 ## Repository Layout (File-by-File Description)
 
 ### Top-Level Files
 - `project.ipynb` — Self-contained final demo notebook (`< 1 min` runtime, `< 5 MB` bundled assets) running live inference on 180 test ECGs and presenting E1–E6 results.
 - `project.html` — Static HTML export of the executed `project.ipynb` for browser viewing without running Jupyter.
 - `README.md` — Project overview, key empirical findings, statistical caveats, file inventory, and reproduction instructions.
-- `requirements.txt` — Python package dependencies for reproducing the environment.
+- `requirements.txt` — Cross-platform Python package dependencies for installing the environment on Windows, macOS, or Linux.
+- `requirements-lock.txt` — Exact `pip freeze` provenance snapshot of the Windows/CUDA Python 3.12 environment used to produce all saved results.
 - `.gitignore` — Excludes virtual environments, raw/cached datasets (`/data/`), large checkpoints (`/checkpoints/`, `/artifacts/`), and local PDFs.
 
 ### Source Code (`src/`)
@@ -120,6 +145,7 @@ Comparing the **1D ResNet** directly against **LightGBM** (trained on 733 PTB-XL
 - `results/tables/e6_adversarial_paired_diff.csv` — Paired 1,000× patient bootstrap differences (`adv_grl_seed42 − base_seed42`) with 95% CIs.
 - `results/tables/e6_adversarial_age_probe.csv` — Ridge linear age-probe `R²` and `MAE` (95% CIs) on adversarial GRL embeddings.
 - `results/tables/sensitivity_matching_tolerances.csv` — E3 drops and paired ResNet-vs-LightGBM excess across `±0y, ±1y, ±2y, ±5y` tolerances.
+- `results/tables/sensitivity_matching_seeds.csv` — E3 drop and ResNet-vs-LightGBM excess stability across 20 independent random age-matching draws (`±2y`).
 - `results/tables/sensitivity_exclude_age300.csv` — E3 drops and paired ResNet-vs-LightGBM excess when excluding de-identified `age == 300` records.
 - `results/tables/sensitivity_e4_alt_age_bins.csv` — E4 error rates recomputed with shifted age boundaries (`<45, 45–59, 60–74, 75+`).
 - `results/tables/stretch_autogenerated_report_gaps.csv` — E3 AUROC drops stratified by `initial_autogenerated_report` vs. human-initial reports.
@@ -142,21 +168,34 @@ Comparing the **1D ResNet** directly against **LightGBM** (trained on 733 PTB-XL
 
 ### 1. Environment Setup (Python 3.12 recommended)
 
+**Windows (PowerShell, with CUDA 12.4 GPU):**
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cu124
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+**macOS / Linux (`bash`):**
+```bash
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+```
+*(Exact Windows/CUDA package versions used to generate all saved results are recorded in `requirements-lock.txt`; use `requirements.txt` for cross-platform installation.)*
+
 ### 2. Run the Self-Contained Demo Notebook (`< 1 min`, `< 5 MB` bundled assets)
 
 ```powershell
+# Windows (PowerShell)
 .\.venv\Scripts\python.exe -m jupyter notebook project.ipynb
+```
+```bash
+# macOS / Linux (with .venv activated)
+jupyter notebook project.ipynb
 ```
 
 ### 3. Reproduce the Full Pipeline & Tests from Scratch
 
 ```powershell
+# Windows (PowerShell)
 .\.venv\Scripts\python.exe -m pytest src/tests/ -v
 .\.venv\Scripts\python.exe src/scripts/01_prepare_data.py
 .\.venv\Scripts\python.exe src/scripts/02_train_baselines.py
@@ -164,4 +203,8 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe src/scripts/04_run_evaluation.py
 .\.venv\Scripts\python.exe src/scripts/05_run_stretch.py
 .\.venv\Scripts\python.exe src/scripts/06_export_demo.py
+```
+```bash
+# macOS / Linux (with .venv activated)
+pytest src/tests/ -v && python src/scripts/01_prepare_data.py && python src/scripts/02_train_baselines.py && python src/scripts/03_train_resnet.py && python src/scripts/04_run_evaluation.py && python src/scripts/05_run_stretch.py && python src/scripts/06_export_demo.py
 ```
